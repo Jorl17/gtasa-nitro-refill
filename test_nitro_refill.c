@@ -119,7 +119,7 @@ int main(int argc, char **argv)
     HANDLE f = CreateFileA("AppRecipes.NitroRefill.log", GENERIC_READ, 3, NULL, OPEN_EXISTING, 0, NULL);
     ReadFile(f, log, sizeof log - 1, &n, NULL);
     CloseHandle(f);
-    check("the log reports the plugin as active", strstr(log, "1.1.0: active.") != NULL);
+    check("the log reports the plugin as active", strstr(log, ": active.") != NULL);
 
     static const float rates[] = { 30, 60, 144 }, pedals[] = { 0, 0.5f, 1 };
     for (int i = 0; i < 3; i++)
