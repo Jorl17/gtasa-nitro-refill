@@ -35,7 +35,7 @@ I normally install my whole game with [App Recipes](https://github.com/Jorl17/ap
 
 Other drivers with nitro also get their shots back, but they wait 20 seconds between two shots. Unlimited nitro from a cheat or a script does not change.
 
-**The bar.** The number in the middle is how many shots are left. The bar gets shorter during a shot. After that, it shows how far the next shot is that comes back. It is darker when no shot is left. We draw it right after the game has drawn its display. Its position fits the bars of GTA V HUD, and it is shown only in cars, not on motorcycles.
+**The bar.** The number in the middle is how many shots are left. The bar gets shorter during a shot. After that, it shows how far the next shot is that comes back. It is darker when no shot is left. We draw it right after the game has drawn its display. Its position fits the bars of [GTA V HUD](https://www.mixmods.com.br/2019/04/gta-v-hud-by-dk22pac-next-gen-old-gen/), and it is shown only in cars, not on motorcycles.
 
 ### Addresses in gta_sa.exe 1.0 US
 
@@ -59,7 +59,7 @@ We read, call or change these addresses:
 
 ## Build and tests
 
-Put the `bin` folder of llvm-mingw in `PATH` and run this in a shell such as Git Bash:
+Put the `bin` folder of [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) in `PATH` and run this in a shell such as [Git Bash](https://git-scm.com/downloads):
 
     sh build.sh
 
