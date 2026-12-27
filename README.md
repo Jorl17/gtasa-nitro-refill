@@ -1,6 +1,6 @@
 # Nitro Refill
 
-Nitro in your car never runs out. After each shot it refills in 5 minutes, and a small bar under the health and armour bars shows the charge.
+Nitro in your car never runs out. You can use the 2, 5 or 10 shots that you bought right after each other, and one comes back every 5 minutes. A small bar under the health and armour bars shows how many are left.
 
 This is one part of [my custom GTA San Andreas mod set](https://github.com/Jorl17/gtasa-mods), the way in which I play the game.
 
@@ -16,7 +16,7 @@ This is one part of [my custom GTA San Andreas mod set](https://github.com/Jorl1
 1. Install everything under "What you need".
 2. Download this repository and build the add-on, see [Build and tests](#build-and-tests). You get the file `AppRecipes.NitroRefill.asi`.
 3. Close the game. Make a new folder in `modloader`, for example `modloader/Nitro Refill`, and copy `AppRecipes.NitroRefill.asi` into it.
-4. Start the game. Then open `AppRecipes.NitroRefill.log`, which is in the same folder. The line `App Recipes Nitro Refill 1.1.1: active. A refill takes 300 seconds.` means that the add-on works.
+4. Start the game. Then open `AppRecipes.NitroRefill.log`, which is in the same folder. The line `App Recipes Nitro Refill 1.2.0: active. One shot comes back every 300 seconds.` means that the add-on works.
 
 To remove the add-on, delete that folder.
 
@@ -26,15 +26,16 @@ I normally install my whole game with [App Recipes](https://github.com/Jorl17/ap
 
 **The original game.** Nitro from a garage has 2, 5 or 10 shots. After each shot it recharges, one is subtracted from the number of shots, and after the last one the nitro is removed.
 
-**What we change,** in `CAutomobile::NitrousControl`:
+**What we change:**
 
-- We remove the subtraction, so the nitro stays.
-- We use our own speed for the recharge. In the original game it also depends on the gas pedal, and we leave that out, so it always takes 5 minutes.
-- The flames of the exhaust fade out in 20 seconds after a shot, as in the original game, and not over the whole recharge.
+- **The nitro stays.** When no shot is left, the game no longer removes the nitro.
+- **Every shot can be used at once.** While shots are left, the next one is ready as soon as you let go of the button. Holding the button does not use them all in a row.
+- **One shot comes back every 5 minutes,** up to the number that you bought. We read that number from the part that is installed in the car. When you buy nitro again, it is full at once.
+- **The flames** of the exhaust fade out in 20 seconds after a shot, as in the original game.
 
-Cars of other drivers use the same code, so their nitro does not run out either.
+Other drivers with nitro also get their shots back, but they wait 20 seconds between two shots. Unlimited nitro from a cheat or a script does not change.
 
-**The bar.** We draw it right after the game has drawn its display. It is full and bright when the nitro is ready, gets shorter during a shot, and is darker while it refills. Its position fits the bars of GTA V HUD, and it is shown only in cars, not on motorcycles.
+**The bar.** The number in the middle is how many shots are left. The bar gets shorter during a shot. After that, it shows how far the next shot is that comes back. It is darker when no shot is left. We draw it right after the game has drawn its display. Its position fits the bars of GTA V HUD, and it is shown only in cars, not on motorcycles.
 
 ### Addresses in gta_sa.exe 1.0 US
 
@@ -45,9 +46,13 @@ We read, call or change these addresses:
 | `0x53E504` | `AFTER_HUD_CALL` | the call right after CHud::Draw in Render2dStuff |
 | `0x6A3BD0` | `DO_NITRO_EFFECT` | CAutomobile::DoNitroEffect(float strength) |
 | `0x6A3E60` | `STOP_NITRO_EFFECT` | CAutomobile::StopNitroEffect() |
-| `0x6A3FB9` | `SHOT_SUBTRACTION` | `dec al`, the number of shots left |
+| `0x6A3EA0` | `NITROUS_CONTROL` | CAutomobile::NitrousControl(int shots) |
+| `0x6A400E` | `REMOVAL_JUMP` | the jump that keeps the nitro when a shot is left |
 | `0x6A409E` | `REFILL_STEP` | the calculation of the recharge in one frame |
 | `0x6A40E1` | `REFILL_EFFECT_CALL` | the call for the exhaust effect during the recharge |
+| `0x6B2038` | `FRAME_CALL` | the call of NitrousControl in every frame, in CAutomobile::ProcessControl |
+| `0x53FF90` | `FIRE_BUTTON` | CPad::GetCarGunFired(), the button for nitro |
+| `0x719380` to `0x71A700` | `FONT_...` | the functions of CFont, for the number |
 | `0x727B60` | `DRAW_RECT` | CSprite2d::DrawRect |
 | `0xB7CD98` | `PLAYER_PED` | CWorld::Players[0].m_pPed |
 | `0xC17048` | `SCREEN_HEIGHT` | the height of the screen in pixels |

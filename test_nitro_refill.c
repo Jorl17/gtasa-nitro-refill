@@ -58,7 +58,33 @@ static int load_game(const char *path)
     return 1;
 }
 
-static void nitrous_control(int shots) { ((void (__thiscall *)(void *, int))0x6A3EA0)(g_car, shots); }
+/* The shop calls the function itself, and the game calls it in every frame through the call that we replace. */
+static void frame(void);
+static void buy(int model, int shots)
+{
+    memset(g_car + 0x43A, 0xFF, 30);
+    *(int16_t *)(g_car + 0x43C) = (int16_t)model;
+    ((void (__thiscall *)(void *, int))0x6A3EA0)(g_car, shots);
+    g_gas_held = 0;
+    frame();
+}
+static void frame(void) { ((void (__thiscall *)(void *, int))(0x6B2038 + 5 + U(0x6B2039)))(g_car, 0); }
+static void wait(float seconds) { for (float s = 0; s < seconds; s += F(0xB7CB5C) / 50) frame(); }
+/* Press the button until the nitro fires, and let go. Returns whether it fired. */
+static int press(void)
+{
+    g_gas_held = 1;
+    frame();
+    int fired = CHARGE < 0;
+    g_gas_held = 0;
+    return fired;
+}
+
+static char g_text[16];
+static float g_text_x, g_text_y;
+static void __cdecl font_setting(void) {}
+static float __cdecl font_width(const char *text, int whole, int in_script) { (void)whole; (void)in_script; return 10.0f * (float)strlen(text); }
+static void __cdecl font_print(float x, float y, const char *text) { g_text_x = x; g_text_y = y; snprintf(g_text, sizeof g_text, "%s", text); }
 
 static void draw_hud(void)
 {
@@ -67,27 +93,6 @@ static void draw_hud(void)
 }
 
 static int near_to(float a, float b, float tolerance) { return fabsf(a - b) <= tolerance; }
-
-/* Seconds until the charge is complete after a shot. */
-static float shot_and_refill(float frames_per_second, float gas, float *shot_seconds, float *effect_seconds)
-{
-    int frame = 0;
-    F(0xB7CB5C) = 50.0f / frames_per_second;
-    *(float *)(g_car + 0x49C) = gas;
-    *effect_seconds = -1;
-    nitrous_control(2);
-    g_gas_held = 1;
-    nitrous_control(0);
-    g_gas_held = 0;
-    for (; CHARGE < 0; frame++) nitrous_control(0);
-    *shot_seconds = frame / frames_per_second;
-    int start = frame, stops = g_stops;
-    for (; CHARGE < 1 && frame < start + 900 * frames_per_second; frame++) {
-        nitrous_control(0);
-        if (*effect_seconds < 0 && g_stops > stops) *effect_seconds = (frame - start) / frames_per_second;
-    }
-    return (frame - start) / frames_per_second;
-}
 
 static int no_bar_when(const char *what, uint32_t address, uint8_t value)
 {
@@ -113,6 +118,12 @@ int main(int argc, char **argv)
     jump(0x53FDD0, return_0); jump(0x53FE10, return_0); jump(0x53FE70, return_0); jump(0x4AA3F0, return_0);
     jump(0x6A3BD0, nitro_effect); jump(0x6A3E60, stop_effect); jump(0x6D3630, remove_upgrade);
     jump(0x721660, after_hud); jump(0x727B60, draw_rect);
+    static const uint32_t settings[] = { 0x719380, 0x719430, 0x719490, 0x7194D0, 0x719510, 0x719590, 0x7195B0, 0x7195C0, 0x719610 };
+    for (size_t i = 0; i < sizeof settings / sizeof *settings; i++) jump(settings[i], font_setting);
+    jump(0x71A0E0, font_width); jump(0x71A700, font_print);
+    U(0xB7CD98) = (uint32_t)g_ped;
+    U(g_ped + 0x46C) = 0x100;
+    *(void **)(g_ped + 0x58C) = g_car;
     *(void **)(g_car + 0x460) = g_ped;
 
     check("the plugin loads", LoadLibraryA("AppRecipes.NitroRefill.asi") != NULL);
@@ -121,53 +132,80 @@ int main(int argc, char **argv)
     CloseHandle(f);
     check("the log reports the plugin as active", strstr(log, ": active.") != NULL);
 
-    static const float rates[] = { 30, 60, 144 }, pedals[] = { 0, 0.5f, 1 };
-    for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 3; j++) {
-            float shot, effect, refill = shot_and_refill(rates[i], pedals[j], &shot, &effect);
-            char text[200];
-            snprintf(text, sizeof text, "%3.0f frames per second, gas %.1f: shot %.1f s, refill %.1f s, effect gone after %.1f s", rates[i], pedals[j], shot, refill, effect);
-            check(text, near_to(shot, 20, 0.5f) && near_to(refill, 300, 3) && near_to(effect, 20, 0.5f));
+    static const float rates[] = { 30, 60, 144 };
+    for (int i = 0; i < 3; i++) {
+        F(0xB7CB5C) = 50.0f / rates[i];
+        buy(1010, 10);
+        int fired = 0;
+        for (int k = 0; k < 10; k++) {
+            fired += press();
+            while (CHARGE < 0) frame();
+            wait(0.1f);
         }
-
-    /* Hold the nitro button for an hour with two shots bought. */
-    F(0xB7CB5C) = 50.0f / 60;
-    nitrous_control(2);
-    g_gas_held = 1;
-    int fired = 0;
-    for (int i = 0; i < 60 * 3600; i++) {
-        float before = CHARGE;
-        nitrous_control(0);
-        fired += before == 1 && CHARGE < 0;
+        check("ten shots bought: ten shots right after each other", fired == 10 && SHOTS_LEFT == 0 && !press());
+        wait(105);
+        check("one comes back 5 minutes after the first shot", SHOTS_LEFT == 1 && press());
+        while (CHARGE < 0) frame();
+        check("and then the nitro is empty again, but still there", SHOTS_LEFT == 0 && !press() && !g_removed);
+        wait(3100);
+        check("after a long time all ten are back, and no more", SHOTS_LEFT == 10 && CHARGE == 1);
     }
-    printf("     %d shots in an hour with 2 bought\n", fired);
-    check("the nitro is never removed", fired >= 11 && !g_removed && SHOTS_LEFT == 2);
+    F(0xB7CB5C) = 50.0f / 60;
+    buy(1008, 5);
+    press();
+    g_gas_held = 1;
+    wait(60);
+    check("holding the button fires only one shot", SHOTS_LEFT == 4 && CHARGE >= 0 && CHARGE < 1);
+    g_gas_held = 0;
+    frame();
+    check("the next one is ready after letting go", CHARGE == 1 && press() && SHOTS_LEFT == 3);
+    int stops = g_stops;
+    while (CHARGE < 0) frame();
+    buy(1010, 10);
+    check("buying it again fills it up at once", SHOTS_LEFT == 10 && CHARGE == 1);
+    buy(1009, 2);
+    press(); while (CHARGE < 0) frame(); wait(0.1f); press(); while (CHARGE < 0) frame();
+    stops = g_stops;
+    wait(19); int early = g_stops == stops; wait(2);
+    check("the exhaust effect is gone 20 seconds after the last shot", early && g_stops > stops);
+    U(g_ped + 0x46C) = 0;
+    buy(1010, 10);
+    press();
+    while (CHARGE < 0) frame();
+    wait(15); int waiting = CHARGE < 1; wait(6);
+    check("another driver waits 20 seconds for the next shot", waiting && CHARGE == 1);
+    buy(1010, 101);
+    press(); wait(60);
+    check("unlimited nitro stays as in the game", SHOTS_LEFT == 101);
+    U(g_ped + 0x46C) = 0x100;
 
     U(0xC17048) = 1125;
-    U(0xB7CD98) = (uint32_t)g_ped;
-    U(g_ped + 0x46C) = 0x100;
-    *(void **)(g_ped + 0x58C) = g_car;
     memset((void *)0xA43088, 0, 1); B(0xC8A7C1) = 0; B(0xBA677B) = 0; U(0xB6EC40) = 1; U(0xB7CB4C) = 2;
     B(0xB6F065) = 0; B(0xBA6769) = 1; B(0xA444A0) = 1;
 
-    CHARGE = 1;
+    buy(1010, 10);
     draw_hud();
-    printf("     background %.1f %.1f %.1f %.1f\n", g_rects[0][0], g_rects[0][3], g_rects[0][2], g_rects[0][1]);
-    check("full and bright when ready", g_draws == 2 && near_to(g_rects[1][2], 343.75f, 0.1f) && g_colours[1][0] == 255);
+    check("full and bright with every shot, and the number 10", g_draws == 2 && near_to(g_rects[1][2], 343.75f, 0.1f) && g_colours[1][0] == 255 && !strcmp(g_text, "10"));
     check("same place as in the picture", near_to(g_rects[0][0], 60, 0.1f) && near_to(g_rects[0][3], 1125 - 26.5f * 1.25f, 0.1f) && near_to(g_rects[0][1], 1125 - 19.5f * 1.25f, 0.1f));
-    CHARGE = 0.4f;
-    draw_hud();
-    check("40 percent and dim while refilling", g_draws == 2 && near_to(g_rects[1][2], 60 + 283.75f * 0.4f, 0.1f) && g_colours[1][0] == 165);
+    check("the number is in the middle", near_to(g_text_x + 10, (60 + 343.75f) / 2, 0.1f) && near_to(g_text_y + 21 * 1.25f / 2, 1125 - 23 * 1.25f, 0.1f));
+    press();
     CHARGE = -0.25f;
     draw_hud();
-    check("75 percent and bright when a quarter of the shot is used", g_draws == 2 && near_to(g_rects[1][2], 60 + 283.75f * 0.75f, 0.1f) && g_colours[1][0] == 255);
+    check("75 percent and bright when a quarter of the shot is used, and 9 left", g_draws == 2 && near_to(g_rects[1][2], 60 + 283.75f * 0.75f, 0.1f) && g_colours[1][0] == 255 && !strcmp(g_text, "9"));
+    while (CHARGE < 0) frame();
+    wait(130);
+    draw_hud();
+    check("about half and bright while one comes back and others are left", g_rects[1][2] > 60 + 283.75f * 0.45f && g_rects[1][2] < 60 + 283.75f * 0.52f && g_colours[1][0] == 255);
+    SHOTS_LEFT = 0;
+    draw_hud();
+    check("dim and 0 when none is left", g_colours[1][0] == 165 && !strcmp(g_text, "0"));
     no_bar_when("in a cutscene", 0xB6F065, 1);
     no_bar_when("with the HUD off in the menu", 0xBA6769, 0);
     no_bar_when("with the HUD off in a mission", 0xA444A0, 0);
     no_bar_when("on foot", (uint32_t)g_ped + 0x46D, 0);
     no_bar_when("in a car without nitro", (uint32_t)g_car + 0x38E, 0);
     no_bar_when("in a vehicle that is not a car", (uint32_t)g_car + 0x590, 9);
-    check("the game's next drawing function still runs every time", g_after_hud == 9);
+    check("the game's next drawing function still runs every time", g_after_hud == 10);
     printf("%s%d failures\n", log, failures);
     return failures != 0;
 }
